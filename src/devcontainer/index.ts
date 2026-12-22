@@ -6,6 +6,8 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import * as readline from 'readline/promises'
+import { execFileSync } from 'child_process'
 import { fileURLToPath } from 'url'
 
 const SOURCE_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -111,7 +113,108 @@ const localDependencyMounts = (root: string) => {
   return [...dirs].map((dir) => `source=${dir},target=${dir},type=bind,readonly`)
 }
 
-export const install = ({ force }: { force: boolean }) => {
+// `code` is often not on PATH on macOS unless "Install 'code' command" was run
+const CODE_CLIS = ['code', '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code']
+
+const listHostExtensions = (): string[] => {
+  for (const cli of CODE_CLIS) {
+    try {
+      return execFileSync(cli, ['--list-extensions'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    } catch {
+      // try next candidate
+    }
+  }
+  return []
+}
+
+// remote-* extensions run on the host UI side only; installing them in the container is meaningless
+const isContainerCandidate = (id: string) => !id.toLowerCase().startsWith('ms-vscode-remote.')
+
+type SettingsType = Record<string, unknown>
+
+const FORMATTER_KEY = 'editor.defaultFormatter'
+const LANGUAGE_BLOCK = /^\[.+\]$/
+const STRING_OR_COMMENT = /("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g
+const STRING_OR_TRAILING_COMMA = /("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g
+
+const isSettings = (value: unknown): value is SettingsType => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// VS Code settings are JSONC; comments go first so a comment between a trailing comma and its bracket is handled
+const parseJsonc = (text: string): unknown =>
+  JSON.parse(
+    text
+      .replace(STRING_OR_COMMENT, (_match, str: string | undefined) => str ?? '')
+      .replace(STRING_OR_TRAILING_COMMA, (_match, str: string | undefined) => str ?? ''),
+  )
+
+const userSettingsPath = () => {
+  const configDir =
+    process.platform === 'darwin'
+      ? path.join(os.homedir(), 'Library', 'Application Support')
+      : process.platform === 'win32'
+        ? (process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'))
+        : (process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'))
+  return path.join(configDir, 'Code', 'User', 'settings.json')
+}
+
+const readSettings = (file: string): SettingsType => {
+  if (!fs.existsSync(file)) return {}
+  try {
+    const parsed = parseJsonc(fs.readFileSync(file, 'utf8'))
+    return isSettings(parsed) ? parsed : {}
+  } catch {
+    console.warn(`Could not parse ${file}, ignoring its formatter settings`)
+    return {}
+  }
+}
+
+// Host user settings already apply inside the container; only the formatter extensions they name must be installed there
+const formatterExtensions = (root: string): string[] => {
+  const formatters = new Set<string>()
+  for (const settings of [readSettings(userSettingsPath()), readSettings(path.join(root, '.vscode', 'settings.json'))]) {
+    for (const [key, value] of Object.entries(settings)) {
+      const formatter = key === FORMATTER_KEY ? value : LANGUAGE_BLOCK.test(key) && isSettings(value) ? value[FORMATTER_KEY] : undefined
+      if (typeof formatter === 'string') formatters.add(formatter)
+    }
+  }
+  return [...formatters]
+}
+
+const pickExtensions = async (included: string[]): Promise<string[]> => {
+  const known = new Set(included.map((id) => id.toLowerCase()))
+  const candidates = listHostExtensions().filter((id) => isContainerCandidate(id) && !known.has(id.toLowerCase()))
+  if (candidates.length === 0) return []
+  if (!process.stdin.isTTY) {
+    console.log('Non-interactive shell: skipping host extension selection.')
+    return []
+  }
+
+  if (included.length > 0) console.log(`\nFormatters from host settings (always included): ${included.join(', ')}`)
+  console.log('\nExtensions installed in host VS Code:')
+  candidates.forEach((id, index) => console.log(`  ${index + 1}. ${id}`))
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  // Ctrl-D closes stdin and rejects the pending question: treat it as "none"
+  const answer = await rl.question('Add to devcontainer (numbers separated by space/comma, "all", empty for none): ').then(
+    (text) => text.trim(),
+    () => '',
+  )
+  rl.close()
+
+  if (/^all$/i.test(answer)) return candidates
+  const picked = new Set<string>()
+  for (const token of answer.split(/[\s,]+/).filter(Boolean)) {
+    const id = candidates[Number(token) - 1]
+    if (id) picked.add(id)
+    else console.warn(`Ignoring "${token}" (not a listed number)`)
+  }
+  return [...picked]
+}
+
+export const install = async ({ force }: { force: boolean }) => {
   fs.mkdirSync(TARGET_DIR, { recursive: true })
 
   for (const name of TEMPLATE_FILES) {
@@ -129,6 +232,8 @@ export const install = ({ force }: { force: boolean }) => {
         venvMount(process.cwd()),
         ...localDependencyMounts(process.cwd()),
       )
+      const formatters = formatterExtensions(process.cwd())
+      config.customizations.vscode.extensions = [...formatters, ...(await pickExtensions(formatters))]
       fs.writeFileSync(filePath, JSON.stringify(config, null, 4) + '\n')
     } else {
       fs.copyFileSync(path.join(SOURCE_DIR, name), filePath)
