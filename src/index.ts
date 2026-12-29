@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Combined installer: runs one or more of this package's configs (react,
-// code, agent, architecture-diagram, teams-scrape, rtk, devcontainer,
-// caveman-full, caveman-lite, code-review-graph) in sequence, sharing
+// code, agent, architecture-diagram, structured-development, teams-scrape,
+// rtk, devcontainer, caveman-full, caveman-lite, code-review-graph) in sequence, sharing
 // --global/--force flags across all of them. Replaces the 8 standalone
 // @enhanced-dom-* bins this package used to expose — each config's install()
 // now only throws on failure instead of calling process.exit, so one
@@ -14,6 +14,7 @@ import { install as installReact } from './react'
 import { install as installCode } from './code'
 import { install as installAgent } from './agent'
 import { install as installArchitectureDiagram } from './architecture-diagram'
+import { install as installStructuredDevelopment } from './structured-development'
 import { install as installTeamsScrape } from './teams-scrape'
 import { install as installRtk } from './rtk'
 import { install as installDevcontainer } from './devcontainer'
@@ -26,7 +27,8 @@ interface IConfigDef {
   description: string
   supportsGlobal: boolean
   supportsForce: boolean
-  install: (opts: { global: boolean; force: boolean }) => void | Promise<void>
+  // configs: names of every config selected in this run, for installers whose output depends on the others
+  install: (opts: { global: boolean; force: boolean; configs: string[] }) => void | Promise<void>
 }
 
 const CONFIGS: IConfigDef[] = [
@@ -61,6 +63,14 @@ const CONFIGS: IConfigDef[] = [
     supportsGlobal: true,
     supportsForce: true,
     install: installArchitectureDiagram,
+  },
+  {
+    name: 'structured-development',
+    description:
+      'Drops the structured-development Claude Code Skill (milestone workflow with multiplexer, tester and worker roles) into .claude/skills/ and points CLAUDE.md at it.',
+    supportsGlobal: true,
+    supportsForce: true,
+    install: installStructuredDevelopment,
   },
   {
     name: 'teams-scrape',
@@ -156,7 +166,7 @@ const main = async () => {
   for (const config of selected) {
     console.log(`> Installing ${config.name}...`)
     try {
-      await config.install({ global, force })
+      await config.install({ global, force, configs: selected.map(({ name }) => name) })
       results.push({ name: config.name })
     } catch (err) {
       results.push({ name: config.name, error: err as Error })

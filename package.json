@@ -1,6 +1,6 @@
 {
   "name": "@enhanced-dom/claude",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Helpers for working with claude",
   "keywords": [],
   "repository": "https://github.com/enhanced-dom/claude.git",
@@ -15,7 +15,7 @@
     "prepare": "@enhanced-dom-bootstrap-tsconfig && (@enhanced-dom-husky || echo 'skipped: @enhanced-dom/lint not installed')",
     "prebuild": "rimraf dist/*",
     "build": "tsc -p ./tsconfig.json",
-    "postbuild": "tsc-esm-fix --tsconfig=./tsconfig.json && copyfiles LICENSE.md README.md NOTICE.md dist && copyfiles -u 2 -e \"src/devcontainer/**/*.ts\" \"src/devcontainer/**/*\" dist/devcontainer && copyfiles -u 2 -e \"src/architecture-diagram/**/*.ts\" \"src/architecture-diagram/**/*\" dist/architecture-diagram && copyfiles -u 2 -e \"src/react/**/*.ts\" \"src/react/**/*\" dist/react && copyfiles -u 2 -e \"src/code/**/*.ts\" \"src/code/**/*\" dist/code && copyfiles -u 2 -e \"src/agent/**/*.ts\" \"src/agent/**/*\" dist/agent && copyfiles -u 2 -e \"src/teams-scrape/index.ts\" \"src/teams-scrape/**/*\" dist/teams-scrape && @enhanced-dom-copy-packagejson --omit scripts --omit optionalDependencies",
+    "postbuild": "tsc-esm-fix --tsconfig=./tsconfig.json && copyfiles LICENSE.md README.md NOTICE.md dist && copyfiles -u 2 -e \"src/devcontainer/**/*.ts\" \"src/devcontainer/**/*\" dist/devcontainer && copyfiles -u 2 -e \"src/architecture-diagram/**/*.ts\" \"src/architecture-diagram/**/*\" dist/architecture-diagram && copyfiles -u 2 -e \"src/react/**/*.ts\" \"src/react/**/*\" dist/react && copyfiles -u 2 -e \"src/code/**/*.ts\" \"src/code/**/*\" dist/code && copyfiles -u 2 -e \"src/agent/**/*.ts\" \"src/agent/**/*\" dist/agent && copyfiles -u 2 -e \"src/structured-development/**/*.ts\" \"src/structured-development/**/*\" dist/structured-development && copyfiles -u 2 -e \"src/teams-scrape/index.ts\" \"src/teams-scrape/**/*\" dist/teams-scrape && @enhanced-dom-copy-packagejson --omit scripts --omit optionalDependencies",
     "package": "cd dist && npm pack",
     "lint": "eslint --fix --config eslint.config.mjs src"
   },

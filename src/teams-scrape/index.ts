@@ -18,26 +18,10 @@ import * as path from 'path'
 import * as os from 'os'
 import { fileURLToPath } from 'url'
 
+import { copySkillFiles } from '../skill'
+
 const SOURCE_DIR = path.dirname(fileURLToPath(import.meta.url))
 const PAYLOAD_FILES = ['SKILL.md', 'FORMAT.md', 'cli.ts', 'scroll-teams.swift']
-
-const claudeSubdir = (isGlobal: boolean) => (isGlobal ? path.join(os.homedir(), '.claude') : path.join(process.cwd(), '.claude'))
-const skillDir = (isGlobal: boolean) => path.join(claudeSubdir(isGlobal), 'skills', 'teams-scrape')
-
-const installSkillFiles = (isGlobal: boolean, force: boolean) => {
-  const dest = skillDir(isGlobal)
-  fs.mkdirSync(dest, { recursive: true })
-
-  for (const name of PAYLOAD_FILES) {
-    const filePath = path.join(dest, name)
-    if (fs.existsSync(filePath) && !force) {
-      console.log(`Skipping ${path.relative(process.cwd(), filePath)} (already exists, use --force to overwrite)`)
-      continue
-    }
-    fs.copyFileSync(path.join(SOURCE_DIR, name), filePath)
-    console.log(`Wrote ${path.relative(process.cwd(), filePath)}`)
-  }
-}
 
 // the skill drives Teams via macos-automator's execute_script tool; without
 // this server registered, the Swift scroll tool / clipboard capture steps in
@@ -61,6 +45,6 @@ const ensureMcpConfig = (isGlobal: boolean, force: boolean) => {
 }
 
 export const install = ({ global, force }: { global: boolean; force: boolean }) => {
-  installSkillFiles(global, force)
+  copySkillFiles({ isGlobal: global, force, name: 'teams-scrape', sourceDir: SOURCE_DIR, files: PAYLOAD_FILES })
   ensureMcpConfig(global, force)
 }

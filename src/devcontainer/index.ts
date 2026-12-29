@@ -12,7 +12,13 @@ import { fileURLToPath } from 'url'
 
 const SOURCE_DIR = path.dirname(fileURLToPath(import.meta.url))
 const TARGET_DIR = path.join(process.cwd(), '.devcontainer')
-const EXECUTABLE = new Set(['init-firewall.sh', 'fix-host-docker-internal.sh', 'fix-node-modules-perms.sh', 'setup-node.sh'])
+const EXECUTABLE = new Set([
+  'init-firewall.sh',
+  'fix-host-docker-internal.sh',
+  'fix-node-modules-perms.sh',
+  'setup-node.sh',
+  'setup-code-review-graph.sh',
+])
 // listed explicitly (not readdirSync(SOURCE_DIR)) because the compiled
 // index.js/index.d.ts also live in this directory and must not be copied
 const TEMPLATE_FILES = ['devcontainer.json', 'Dockerfile', ...EXECUTABLE]
@@ -76,12 +82,28 @@ const nodeModulesMounts = (root: string) => {
   })
 }
 
-// code-review-graph's installer creates a project-root .venv on the host
-// (see src/code-review-graph/index.ts). Left bind-mounted, that .venv's
-// platform-specific binaries (e.g. macOS Mach-O python/pip) get exec'd
-// inside the Linux container and fail with no readable error. Give it its
-// own volume, same as node_modules, so the container gets its own venv.
-const venvMount = (root: string) => `source=${volumeSlug(root)}-venv-root,target=/workspace/.venv,type=volume`
+// code-review-graph's installer creates a project-root .venv and
+// .code-review-graph/graph.db on the host (see src/code-review-graph/index.ts).
+// Neither can be shared: the .venv's macOS Mach-O python/pip fail with no
+// readable error when exec'd in the Linux container, and graph.db stores
+// absolute paths, which differ between the host checkout and /workspace (a
+// rebuild on either side breaks the other). Give each its own volume, same as
+// node_modules, so the container gets its own venv and graph.
+const codeReviewGraphMounts = (root: string) => [
+  `source=${volumeSlug(root)}-venv-root,target=/workspace/.venv,type=volume`,
+  `source=${volumeSlug(root)}-code-review-graph-root,target=/workspace/.code-review-graph,type=volume`,
+]
+
+// Only for code-review-graph: selected in this run (it may run after
+// devcontainer, so .mcp.json can't tell yet), or installed by an earlier run.
+const usesCodeReviewGraph = (root: string, configs: string[]) => {
+  if (configs.includes('code-review-graph')) return true
+  try {
+    return fs.readFileSync(path.join(root, '.mcp.json'), 'utf8').includes('code-review-graph')
+  } catch {
+    return false
+  }
+}
 
 // Only the project root gets bind-mounted into the container. A dependency
 // pinned to a local path outside it (e.g. "@enhanced-dom/lint":
@@ -214,7 +236,7 @@ const pickExtensions = async (included: string[]): Promise<string[]> => {
   return [...picked]
 }
 
-export const install = async ({ force }: { force: boolean }) => {
+export const install = async ({ force, configs }: { force: boolean; configs: string[] }) => {
   fs.mkdirSync(TARGET_DIR, { recursive: true })
 
   for (const name of TEMPLATE_FILES) {
@@ -226,12 +248,11 @@ export const install = async ({ force }: { force: boolean }) => {
     if (name === 'devcontainer.json') {
       const config = JSON.parse(fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8'))
       config.mounts = config.mounts.filter((mount: string) => !mount.includes('target=/workspace/.env'))
-      config.mounts.push(
-        ...envMounts(process.cwd()),
-        ...nodeModulesMounts(process.cwd()),
-        venvMount(process.cwd()),
-        ...localDependencyMounts(process.cwd()),
-      )
+      config.mounts.push(...envMounts(process.cwd()), ...nodeModulesMounts(process.cwd()), ...localDependencyMounts(process.cwd()))
+      if (usesCodeReviewGraph(process.cwd(), configs)) {
+        config.mounts.push(...codeReviewGraphMounts(process.cwd()))
+        config.postCreateCommand += ' && /usr/local/bin/setup-code-review-graph.sh'
+      }
       const formatters = formatterExtensions(process.cwd())
       config.customizations.vscode.extensions = [...formatters, ...(await pickExtensions(formatters))]
       fs.writeFileSync(filePath, JSON.stringify(config, null, 4) + '\n')

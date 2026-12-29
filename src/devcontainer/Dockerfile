@@ -52,6 +52,8 @@ RUN mkdir -p "$NVM_DIR" && \
   chown -R node:node "$NVM_DIR"
 
 COPY setup-node.sh /usr/local/bin/
+COPY setup-code-review-graph.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/setup-code-review-graph.sh
 RUN chmod +x /usr/local/bin/setup-node.sh
 
 # node user needs to symlink its nvm-installed node/npm into /usr/local/bin

@@ -42,7 +42,8 @@ ipset create allowed-domains hash:net
 
 # Fetch GitHub meta information and aggregate + add their IP ranges
 echo "Fetching GitHub IP ranges..."
-gh_ranges=$(curl -s https://api.github.com/meta)
+# api.github.com/meta intermittently answers 504 after ~11s; --retry covers 5xx, -f keeps an error page out of gh_ranges
+gh_ranges=$(curl -sf --retry 5 --retry-delay 2 https://api.github.com/meta || true)
 if [ -z "$gh_ranges" ]; then
     echo "ERROR: Failed to fetch GitHub IP ranges"
     exit 1
@@ -63,16 +64,31 @@ while read -r cidr; do
     ipset add allowed-domains "$cidr" -exist
 done < <(echo "$gh_ranges" | jq -r '(.web + .api + .git)[]' | aggregate -q)
 
+# VS Code downloads each extension from per-publisher hosts
+# (<publisher>.gallerycdn.vsassets.io, falling back to <publisher>.gallery.vsassets.io),
+# which a wildcard can't cover in an IP ipset: derive them from the extensions
+# devcontainer.json installs. Without them in-container installs fail with
+# EHOSTUNREACH and VS Code's fallback (download on the host, upload) skips some.
+GALLERY_DOMAINS=$(jq -r '.customizations.vscode.extensions[]? | split(".")[0] | "\(.).gallerycdn.vsassets.io", "\(.).gallery.vsassets.io"' /workspace/.devcontainer/devcontainer.json 2>/dev/null | sort -u || true)
+
 # Resolve and add other allowed domains
+# shellcheck disable=SC2086 # GALLERY_DOMAINS splits on newlines (IFS above)
 for domain in \
     "registry.npmjs.org" \
+    "pypi.org" \
+    "files.pythonhosted.org" \
     "api.anthropic.com" \
+    "claude.ai" \
+    "console.anthropic.com" \
+    "platform.claude.com" \
+    "mcp-proxy.anthropic.com" \
     "sentry.io" \
     "statsig.anthropic.com" \
     "statsig.com" \
     "marketplace.visualstudio.com" \
     "vscode.blob.core.windows.net" \
-    "update.code.visualstudio.com"; do
+    "update.code.visualstudio.com" \
+    $GALLERY_DOMAINS; do
     echo "Resolving $domain..."
     ips=$(dig +noall +answer A "$domain" | awk '$4 == "A" {print $5}')
     if [ -z "$ips" ]; then

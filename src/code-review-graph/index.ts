@@ -6,14 +6,14 @@
 // - adds .venv to .gitignore
 // - runs code-review-graph's own `install` for Claude Code, which drops its
 //   bundled skills/hooks under .claude/ and injects its rules
-// - overwrites .mcp.json's code-review-graph entry with the venv's absolute
-//   uvx path and this project's cwd, since `install` writes a bare command
+// - overwrites .mcp.json's code-review-graph entry with the venv's uvx path
+//   (project-relative), since `install` writes a bare command
 //   name that MCP host processes (which don't always inherit the shell's
 //   PATH) may fail to resolve
 // - builds the project's code graph
 //
 // A project-local .venv (rather than a global pipx/pip install of
-// code-review-graph itself) is used so the absolute uvx path above always
+// code-review-graph itself) is used so the uvx path above always
 // resolves. uvx runs code-review-graph from its own cache, so it never
 // needs a separate install/upgrade step.
 //
@@ -76,10 +76,13 @@ const ensureMcpConfig = () => {
   const mcpPath = path.join(ROOT, '.mcp.json')
   const mcp = fs.existsSync(mcpPath) ? JSON.parse(fs.readFileSync(mcpPath, 'utf8')) : {}
   mcp.mcpServers ??= {}
+  // project-relative, not absolute: .mcp.json is shared by the host and the
+  // devcontainer (mounted at /workspace), where an absolute host path doesn't
+  // exist. Claude Code starts stdio servers in the project root, which the
+  // server already relies on to find the repo.
   mcp.mcpServers[MCP_SERVER_NAME] = {
-    command: UVX,
+    command: path.relative(ROOT, UVX),
     args: ['code-review-graph', 'serve'],
-    cwd: ROOT,
     type: 'stdio',
   }
   fs.writeFileSync(mcpPath, JSON.stringify(mcp, null, 2) + '\n')

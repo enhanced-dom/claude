@@ -14,7 +14,8 @@
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
-import * as os from 'os'
+
+import { claudeMdPath, claudeSubdir, ensureRuleInClaudeMd, skillDir } from '../skill'
 
 const hasCommand = (cmd: string) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined
 
@@ -31,14 +32,8 @@ const installRtkCli = () => {
   }
 }
 
-// Global CLAUDE.md already lives inside ~/.claude, so the skill sits right
-// next to it there. Local CLAUDE.md lives at the project root, so its skill
-// goes into the project's own .claude/ folder instead of littering the root.
-const claudeMdPath = (isGlobal: boolean) =>
-  isGlobal ? path.join(os.homedir(), '.claude', 'CLAUDE.md') : path.join(process.cwd(), 'CLAUDE.md')
-const claudeSubdir = (isGlobal: boolean) => (isGlobal ? path.join(os.homedir(), '.claude') : path.join(process.cwd(), '.claude'))
-const skillDir = (isGlobal: boolean) => path.join(claudeSubdir(isGlobal), 'skills', 'rtk')
-const skillPath = (isGlobal: boolean) => path.join(skillDir(isGlobal), 'SKILL.md')
+const rtkSkillDir = (isGlobal: boolean) => skillDir(isGlobal, 'rtk')
+const skillPath = (isGlobal: boolean) => path.join(rtkSkillDir(isGlobal), 'SKILL.md')
 
 const SKILL_DESCRIPTION =
   'Token-optimized CLI proxy for dev commands (git, gh, build/test tooling, package managers, docker/kubectl, file search). USE WHEN running shell commands for git, builds, tests, linting, GitHub, Docker/Kubernetes, npm/pnpm, or file search/read/grep — prefix the command with `rtk` for 60-90% smaller output.'
@@ -101,12 +96,11 @@ const stripRTKRule = (block: string) => {
   return block.slice(0, start) + (end === -1 ? '' : block.slice(end))
 }
 
-const ensureRTKRuleInClaudeMd = (isGlobal: boolean) => {
-  const mdPath = claudeMdPath(isGlobal)
-  const contents = fs.existsSync(mdPath) ? fs.readFileSync(mdPath, 'utf8') : ''
-  if (contents.includes(RTK_RULE_START)) return
-  const separator = contents.trim().length > 0 ? '\n\n' : ''
-  fs.writeFileSync(mdPath, contents.replace(/\n*$/, '') + separator + RTK_RULE_BLOCK)
+const ensureRTKRuleInClaudeMd = (isGlobal: boolean) => ensureRuleInClaudeMd(isGlobal, RTK_RULE_START, RTK_RULE_BLOCK)
+
+const writeRtkSkill = (isGlobal: boolean, block: string) => {
+  fs.mkdirSync(rtkSkillDir(isGlobal), { recursive: true })
+  fs.writeFileSync(skillPath(isGlobal), skillFrontmatter() + block)
 }
 
 const alreadySplit = (isGlobal: boolean) => fs.existsSync(skillPath(isGlobal))
@@ -126,8 +120,7 @@ const migrateDefaultRTKSectionToSkill = (isGlobal: boolean) => {
       .replace(/^<!-- rtk-instructions v2 -->\n/, '')
       .replace(/<!-- \/rtk-instructions -->\n?$/, ''),
   )
-  fs.mkdirSync(skillDir(isGlobal), { recursive: true })
-  fs.writeFileSync(skillPath(isGlobal), skillFrontmatter() + block)
+  writeRtkSkill(isGlobal, block)
   fs.unlinkSync(oldRtkMdPath)
 
   const mdPath = claudeMdPath(isGlobal)
@@ -159,8 +152,7 @@ const moveInstructionsIntoSkill = (isGlobal: boolean) => {
   const end = contents.indexOf(BLOCK_END)
   if (start === -1 || end === -1) return
   const block = stripRTKRule(contents.slice(start + BLOCK_START.length, end).replace(/^\n/, ''))
-  fs.mkdirSync(skillDir(isGlobal), { recursive: true })
-  fs.writeFileSync(skillPath(isGlobal), skillFrontmatter() + block)
+  writeRtkSkill(isGlobal, block)
   fs.writeFileSync(mdPath, contents.slice(0, start) + contents.slice(end + BLOCK_END.length))
   ensureRTKRuleInClaudeMd(isGlobal)
 }
