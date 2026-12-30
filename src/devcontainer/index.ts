@@ -237,6 +237,11 @@ const pickExtensions = async (included: string[]): Promise<string[]> => {
 }
 
 export const install = async ({ force, configs }: { force: boolean; configs: string[] }) => {
+  // postCreateCommand's npm install reruns this in the container, where host settings and the `code` CLI are absent: a rewrite would empty the extensions list
+  if (process.env.DEVCONTAINER) {
+    console.log('Inside devcontainer: leaving .devcontainer untouched.')
+    return
+  }
   fs.mkdirSync(TARGET_DIR, { recursive: true })
 
   for (const name of TEMPLATE_FILES) {
